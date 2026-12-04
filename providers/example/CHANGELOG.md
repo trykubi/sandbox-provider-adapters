@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.4.4
+
+- State SPS `1.1`: prepared images are optional again, and the template still offers them.
+
+## 0.4.3
+
+- Vendor the SPS 0.7.12 wheel (the newest release, replacing 0.7.6; its SHA-256 matches the release's `SHA256SUMS`); `uv.lock` follows. Written by `scripts/refresh_example_spec.py`.
+
+## 0.4.2
+
+- Example Cloud runs any image. Its exec helper, directory calls, terminal wrapper and machine
+  process ran the image's own `python3`, `sh` and `sleep`, so a prepared Alpine image (the tester's
+  default) failed `images.v1.prepare_oci` on `run`. It now copies its own tools (a Python runtime
+  and `sleep`, with their C libraries) from its machine image into the Docker volume
+  `example-cloud-tools-<image id>` and runs them read-only in every machine. Ported from the SPS
+  template.
+- Brought level with the SPS 0.7.6 template: the README's Linux-only note and
+  `memory_totals_untrusted`, and `py.typed`.
+
+## 0.4.1
+
+- Vendor the SPS 0.7.6 wheel (the newest release, replacing 0.5.205; its SHA-256 matches the release's `SHA256SUMS`); `uv.lock` follows. Written by `scripts/refresh_example_spec.py`.
+
+## 0.4.0
+
+- States SPS 1.2 and offers prepared images on its Linux class: `image.prepare`, `image.get`,
+  `image.list` and `image.delete` over Example Cloud's new `POST /images` (an OCI image pulled at
+  the caller's digest, with the caller's environment, directory and user), `custom_images`
+  `{source: oci, prepared: true}` and `limits.image_context_bytes`; a create that names
+  `{"provider_artifact": "<id>"}` starts from it. Ported from the SPS template.
+- A 2 vCPU / 4096 MiB size, so a create at BoxRouter's size-less default is served.
+
+## 0.3.7
+
+- Wording only: the README, docstrings and package description say "SPS" without a version number. No code change.
+
+## 0.3.6
+
+- Licence is Apache-2.0, for the whole folder (`LICENSE`; `Apache-2.0` in the wheel metadata and source headers). A copy contributed as another provider folder still carries the repository's licence (see CONTRIBUTING.md). No code change.
+
+## 0.3.5
+
+- Vendor the SPS 0.5.205 wheel (the newest release, replacing 0.5.195; its SHA-256 matches the release's `SHA256SUMS`); `uv.lock` follows. Written by `scripts/refresh_example_spec.py`.
+
+## 0.3.4
+
+- Vendor the SPS 0.5.195 wheel (the newest release, replacing 0.5.86; its SHA-256 matches the release's `SHA256SUMS`); `uv.lock` follows. Written by `scripts/refresh_example_spec.py`.
+
 ## 0.3.3
 
 - States Provider API 1.1, which requires `cost`; the example already offers it (`usage` costs: the quantities from Example Cloud's records), so only `spec_version` changes in the manifest and static discovery.
@@ -24,7 +72,7 @@
 
 ## 0.1.3
 
-- Licence is PolyForm Shield 1.0.0 (`LicenseRef-PolyForm-Shield-1.0.0` in the wheel metadata); source headers say `PolyForm-Shield-1.0.0`. Two files copied unchanged from the SPS template keep their template licence (see NOTICE).
+- Licence changed from Apache-2.0 to the licence that the repository adopted then. Two files copied unchanged from the SPS template keep their template licence (see NOTICE).
 
 ## 0.1.2
 

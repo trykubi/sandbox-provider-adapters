@@ -2,7 +2,9 @@
 
 `check_provider.py --base <ref>` compares HEAD with the merge base of `<ref>` and prints one
 line per failure on stderr. `check_provider.py --print-codeowners` prints the CODEOWNERS file
-that the OWNERS files imply. Neither runs provider code.
+that the OWNERS files imply. Neither runs provider code. A pull request does not have to update
+CODEOWNERS: every provider pull request would then change the same file and conflict with every
+other open one, so CODEOWNERS is regenerated on `main` after merges instead.
 """
 
 import argparse
@@ -23,6 +25,11 @@ OWNED_LIST = "policy/cloud-owned-providers.txt"
 # Wheel metadata (PEP 639) says "LicenseRef-" because hatchling does not know the SPDX id
 # PolyForm-Shield-1.0.0; source headers use the plain id. Same form as the boxrouter client wheel.
 LICENSE_EXPRESSION = "LicenseRef-PolyForm-Shield-1.0.0"
+# The template adapter is openly licensed, so that a copy of it outside this repository carries no
+# restriction beyond Apache-2.0. A copy contributed as a provider folder carries the repository
+# licence (CONTRIBUTING.md).
+TEMPLATE = "example"
+TEMPLATE_LICENSE_EXPRESSION = "Apache-2.0"
 CODEOWNERS = ".github/CODEOWNERS"
 VERSION = re.compile(r"\d+(\.\d+)*")
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -104,11 +111,12 @@ def check_dependencies(provider: str, pyproject: dict, policy: dict) -> list[str
 
 
 def check_license(provider: str, pyproject: dict) -> list[str]:
-    """An adapter carries the repository licence in its wheel metadata."""
+    """The wheel metadata states the folder's licence: the template's own, else the repository's."""
+    expected = TEMPLATE_LICENSE_EXPRESSION if provider == TEMPLATE else LICENSE_EXPRESSION
     found = pyproject.get("project", {}).get("license")
-    if found == LICENSE_EXPRESSION:
+    if found == expected:
         return []
-    return [f"{provider}: pyproject.toml license must be {LICENSE_EXPRESSION!r}, found {found!r}"]
+    return [f"{provider}: pyproject.toml license must be {expected!r}, found {found!r}"]
 
 
 def check_wheels(provider: str, lock: dict) -> list[str]:
@@ -119,6 +127,29 @@ def check_wheels(provider: str, lock: dict) -> list[str]:
         if not package.get("wheels"):
             failures.append(f"{provider}: no wheel for {package['name']} {package['version']}")
     return failures
+
+
+#: The spec the adapter develops and the live suite's `serve` runs must be a vendored wheel of a
+#: published release; `scripts/check_spec_wheels.py` verifies the wheel against the release's
+#: SHA256SUMS. Any other source (an index name, a git URL) would run arbitrary spec code there.
+SPEC_SOURCE = re.compile(r"^vendor/sandbox_provider_spec-\d+\.\d+\.\d+-py3-none-any\.whl$")
+
+
+def check_spec_source(provider: str, folder: Path, pyproject: dict) -> list[str]:
+    source = (
+        pyproject.get("tool", {}).get("uv", {}).get("sources", {}).get("sandbox-provider-spec", {})
+    )
+    path = source.get("path", "") if isinstance(source, dict) else ""
+    if not SPEC_SOURCE.match(path):
+        return [
+            (
+                f"{provider}: tool.uv.sources must give sandbox-provider-spec as a vendored "
+                "release wheel (vendor/sandbox_provider_spec-<version>-py3-none-any.whl)"
+            )
+        ]
+    if not (folder / path).is_file():
+        return [f"{provider}: {path} does not exist"]
+    return []
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -185,9 +216,9 @@ def check_manifest(provider: str, manifest: dict, shared: list[str], owned: bool
 
 ENDPOINT = "endpoint.yaml"
 ENDPOINT_FIELDS = ("provider_id", "name", "spec_version", "base_url")
-#: The SPS 1.0 provider id (`sps-provider.schema.json`), the one rule for every folder and manifest.
+#: The SPS provider id (`sps-provider.schema.json`), the one rule for every folder and manifest.
 #: Where a Python identifier is needed, replace `-` with `_` (`sps_provider_<id>`, the secret name
-#: `BOXROUTER_CONTRIBUTED_<ID upper>_<FIELD>`).
+#: `BOXROUTER_PROVIDER_<ID upper>_INTERNAL_<FIELD>`).
 PROVIDER_ID = re.compile(r"[a-z0-9-]{2,32}")
 PACKAGE_FILES = ("pyproject.toml", "uv.lock", "src")
 
@@ -258,17 +289,6 @@ def check_owners(root: Path, provider: str) -> list[str]:
     return [f"{provider}: OWNERS is missing or lists no handle"]
 
 
-def check_codeowners(root: Path) -> list[str]:
-    path = root / CODEOWNERS
-    current = path.read_text() if path.is_file() else ""
-    if current == codeowners(root):
-        return []
-    return [
-        "CODEOWNERS is out of date; "
-        f"run scripts/check_provider.py --print-codeowners > {CODEOWNERS}"
-    ]
-
-
 def check_folder(
     root: Path, base: str, provider: str, policy: dict, shared: list[str], owned: bool = False
 ) -> list[str]:
@@ -283,6 +303,7 @@ def check_folder(
     pyproject = tomllib.loads((folder / "pyproject.toml").read_text())
     failures = check_dependencies(provider, pyproject, policy)
     failures += check_license(provider, pyproject)
+    failures += check_spec_source(provider, folder, pyproject)
     failures += check_wheels(provider, tomllib.loads((folder / "uv.lock").read_text()))
     failures += check_version(root, base, provider, pyproject.get("project", {}).get("version", ""))
     manifests = sorted(folder.glob("src/*/sps-provider.yaml"))
@@ -338,7 +359,7 @@ def run_checks(
     owned = cloud_owned(root)
     for provider in folders:
         failures += check_folder(root, base, provider, policy, shared, provider in owned)
-    return failures + check_codeowners(root), len(folders)
+    return failures, len(folders)
 
 
 def main() -> int:

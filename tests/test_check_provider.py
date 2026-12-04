@@ -72,6 +72,43 @@ def test_adapter_licence_other_than_the_repository_licence_fails(repo: Repo) -> 
     )
 
 
+def add_folder(repo: Repo, provider: str, licence: str) -> Outcome:
+    """Copy the fixture adapter to `providers/<provider>/` with that licence and check the change."""
+
+    def change(r: Repo) -> None:
+        source = r.root / "providers/acme"
+        for path in sorted(p for p in source.rglob("*") if p.is_file()):
+            relative = path.relative_to(source).as_posix().replace("acme", provider)
+            text = path.read_text().replace("acme", provider)
+            r.write(f"providers/{provider}/{relative}", text)
+        r.edit(f"providers/{provider}/pyproject.toml", "LicenseRef-PolyForm-Shield-1.0.0", licence)
+
+    return repo.check(change)
+
+
+def test_the_template_under_apache_passes(repo: Repo) -> None:
+    outcome = add_folder(repo, "example", "Apache-2.0")
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (0, OK, "")
+
+
+def test_the_template_under_the_repository_licence_fails(repo: Repo) -> None:
+    outcome = add_folder(repo, "example", "LicenseRef-PolyForm-Shield-1.0.0")
+    assert (outcome.code, outcome.stderr) == (
+        1,
+        "example: pyproject.toml license must be 'Apache-2.0', "
+        "found 'LicenseRef-PolyForm-Shield-1.0.0'\n",
+    )
+
+
+def test_a_copy_that_keeps_the_template_licence_fails(repo: Repo) -> None:
+    outcome = add_folder(repo, "beta", "Apache-2.0")
+    assert (outcome.code, outcome.stderr) == (
+        1,
+        "beta: pyproject.toml license must be 'LicenseRef-PolyForm-Shield-1.0.0', "
+        "found 'Apache-2.0'\n",
+    )
+
+
 def test_locked_package_with_a_wheel_passes(repo: Repo) -> None:
     def change(r: Repo) -> None:
         bump_version(r)
@@ -152,17 +189,24 @@ def test_owners_and_matching_codeowners_pass(repo: Repo) -> None:
     assert (outcome.code, outcome.stdout) == (0, OK)
 
 
-def test_stale_codeowners_fails(repo: Repo) -> None:
+def test_a_provider_pull_request_need_not_update_codeowners(repo: Repo) -> None:
     def change(r: Repo) -> None:
         bump_version(r)
         r.write(OWNERS, "@acme-dev @acme-ops\n")
 
     outcome = repo.check(change)
-    assert (outcome.code, outcome.stderr) == (
-        1,
-        "CODEOWNERS is out of date; "
-        "run scripts/check_provider.py --print-codeowners > .github/CODEOWNERS\n",
-    )
+    assert (outcome.code, outcome.stdout, outcome.stderr) == (0, OK, "")
+
+
+def test_print_codeowners_follows_the_owners_files(repo: Repo) -> None:
+    repo.write(OWNERS, "@acme-dev @acme-ops\n")
+    printed = subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(repo.root), "--print-codeowners"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert printed == "* @boxrouter/maintainers\n/providers/acme/ @acme-dev @acme-ops\n"
 
 
 ENDPOINT = "providers/pingo/endpoint.yaml"
